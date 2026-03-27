@@ -1,71 +1,130 @@
 #!/usr/bin/env bash
 
-echo "=============================="
-echo "  Kali Linux Auto Heal Tool  "
-echo "=============================="
-echo ""
+# ==============================
+#   Kali Linux Auto Heal Tool
+#        Advanced Edition
+# ==============================
 
-# Must be run as root
+LOG_FILE="/var/log/kali-auto-heal.log"
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+# Logging function
+log() {
+  echo -e "$1" | tee -a "$LOG_FILE"
+}
+
+# Step function
+step() {
+  log "\n${CYAN}[*] $1...${NC}"
+}
+
+# Success
+success() {
+  log "${GREEN}[✔] $1${NC}"
+}
+
+# Error
+error() {
+  log "${RED}[✘] $1${NC}"
+}
+
+# Root check
 if [ "$EUID" -ne 0 ]; then
-  echo "[!] Run this script as root (sudo)"
+  echo -e "${RED}[!] Run this script as root (sudo)${NC}"
   exit 1
 fi
 
-echo "[+] Fixing dpkg interrupted installs..."
-dpkg --configure -a
+clear
+log "${YELLOW}==============================${NC}"
+log "${YELLOW}  Kali Linux Auto Heal Tool  ${NC}"
+log "${YELLOW}==============================${NC}"
 
-echo "[+] Fixing broken packages..."
-apt --fix-broken install -y
+log "\n${CYAN}Logging to: $LOG_FILE${NC}"
 
-echo "[+] Cleaning corrupt package cache..."
-apt clean
-apt autoclean
+# Confirm execution
+read -p "⚠️ This will modify your system. Continue? (y/N): " confirm
+[[ "$confirm" != "y" && "$confirm" != "Y" ]] && exit 0
 
-echo "[+] Removing unused packages..."
-apt autoremove -y --purge
+# ==============================
+# START PROCESS
+# ==============================
 
-echo "[+] Resetting Kali Linux sources..."
+step "Fixing dpkg interrupted installs"
+dpkg --configure -a && success "dpkg fixed" || error "dpkg issues remain"
+
+step "Fixing broken packages"
+apt --fix-broken install -y && success "Broken packages fixed" || error "Failed to fix packages"
+
+step "Cleaning package cache"
+apt clean && apt autoclean && success "Cache cleaned"
+
+step "Removing unused packages"
+apt autoremove -y --purge && success "Unused packages removed"
+
+step "Resetting Kali sources.list"
 cat > /etc/apt/sources.list << EOF
 deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware
 EOF
+success "Sources reset"
 
-echo "[+] Updating package lists..."
-apt update
+step "Updating package lists"
+apt update && success "APT updated" || error "APT update failed"
 
-echo "[+] Full system upgrade..."
-apt full-upgrade -y
+step "Full system upgrade"
+apt full-upgrade -y && success "System upgraded" || error "Upgrade issues"
 
-echo "[+] Rebuilding package database..."
-apt install --reinstall dpkg apt -y
+step "Reinstalling package managers"
+apt install --reinstall dpkg apt -y && success "dpkg & apt rebuilt"
 
-echo "[+] Reinstalling Kali base system..."
-apt install --reinstall kali-linux-core kali-linux-default -y
+step "Reinstalling Kali base system"
+apt install --reinstall kali-linux-core kali-linux-default -y && success "Core system restored"
 
-echo "[+] Fixing missing firmware & drivers..."
-apt install firmware-linux firmware-linux-nonfree firmware-realtek firmware-misc-nonfree -y
+step "Installing firmware & drivers"
+apt install firmware-linux firmware-linux-nonfree firmware-realtek firmware-misc-nonfree -y \
+&& success "Firmware installed"
 
-echo "[+] Fixing network tools..."
-apt install --reinstall network-manager net-tools wireless-tools wpasupplicant rfkill -y
+step "Fixing network stack"
+apt install --reinstall network-manager net-tools wireless-tools wpasupplicant rfkill -y \
+&& success "Network tools fixed"
 
-echo "[+] Reinstalling Bluetooth stack..."
-apt install --reinstall bluez blueman -y
+step "Fixing Bluetooth"
+apt install --reinstall bluez blueman -y && success "Bluetooth restored"
 
-echo "[+] Resetting system services..."
+step "Resetting system services"
 systemctl daemon-reexec
 systemctl daemon-reload
+success "Systemd reset"
 
-echo "[+] Restarting networking..."
+step "Restarting networking"
 systemctl restart NetworkManager || service networking restart
+success "Networking restarted"
 
-echo "[+] Checking filesystem health..."
+step "Filesystem check (safe mode)"
 fsck -Af -M || true
+success "Filesystem checked"
 
-echo "[+] Clearing system junk..."
-journalctl --vacuum-time=3d
+step "Cleaning logs (last 3 days kept)"
+journalctl --vacuum-time=3d && success "Logs cleaned"
 
-echo ""
-echo "======================================"
-echo "  Kali Linux Repair Completed ✔"
-echo "======================================"
-echo ""
-echo "Reboot recommended!"
+# ==============================
+# DONE
+# ==============================
+
+log "\n${GREEN}======================================${NC}"
+log "${GREEN}  Kali Linux Repair Completed ✔${NC}"
+log "${GREEN}======================================${NC}"
+
+log "\n${YELLOW}📌 Recommended: Reboot your system${NC}"
+
+read -p "🔁 Reboot now? (y/N): " reboot_now
+if [[ "$reboot_now" == "y" || "$reboot_now" == "Y" ]]; then
+  reboot
+else
+  log "${CYAN}Reboot skipped. Please reboot manually later.${NC}"
+fi
